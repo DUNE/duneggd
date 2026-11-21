@@ -136,9 +136,11 @@ class WorldBuilder(gegede.builder.Builder):
         MixturesNull = Mixtures.isnull()
         columns      = list(Mixtures.columns.values)
         for i in range(len(Mixtures)):
-            density    = str(Mixtures["Density"][i]) + "*" + str(Mixtures["Unit"][i])
-            components = []
-            counter    = 4
+            density     = str(Mixtures["Density"][i]) + "*" + str(Mixtures["dUnit"][i])
+            temperature = str(Mixtures["Temperature"][i]) + "*" + str(Mixtures["tUnit"][i])
+            pressure    = str(Mixtures["Pressure"][i]) + "*" + str(Mixtures["pUnit"][i])
+            components  = []
+            counter     = 8
 
             while (counter < len(columns)):
                 if (MixturesNull[columns[counter]][i] == False):
@@ -146,5 +148,7 @@ class WorldBuilder(gegede.builder.Builder):
                                        Mixtures[columns[counter+1]][i]))
                 counter += 2
             g.matter.Mixture(Mixtures["Name"][i],
-                             density  = density,
-                             components = tuple(components))
+                             density     = density,                             
+                             components  = tuple(components),
+                             temperature = temperature,
+                             pressure    = pressure)

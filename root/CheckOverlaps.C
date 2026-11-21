@@ -5,24 +5,24 @@
 
 void CheckOverlaps() {
 
-  std::string GeoWithWires    = "../python/duneggd/larfd/test.gdml";
-  std::string GeoWithoutWires = "../python/duneggd/larfd/test_nowires.gdml";
+  /* std::string GeoWithWires    = "larfd_rn200cm_noOpDet_v3_nowires.gdml"; */
+  std::string GeoWithoutWires = "larfd_rn200cm_noOpDet_v3_fixed_nowires.gdml";
 
   
   gSystem->Load("libGeom");
   gSystem->Load("libGdml");
 
-  TGeoManager::Import(GeoWithWires.c_str());
+  /* TGeoManager::Import(GeoWithWires.c_str()); */
   
-  std::string topVol ="volWorld";
+  /* std::string topVol ="volWorld"; */
 
-  // gGeoManager->GetTopNode();
-  gGeoManager->CheckOverlaps(1e-5,"d");
-  gGeoManager->PrintOverlaps();
+  /* // gGeoManager->GetTopNode(); */
+  /* gGeoManager->CheckOverlaps(1e-5,"d"); */
+  /* gGeoManager->PrintOverlaps(); */
 
-  TFile *tf1 = new TFile("overlaps.root", "RECREATE");
-  gGeoManager->Write();
-  tf1->Close();
+  /* TFile *tf1 = new TFile("overlaps.root", "RECREATE"); */
+  /* gGeoManager->Write(); */
+  /* tf1->Close(); */
 
   TGeoManager::Import(GeoWithoutWires.c_str());
   
