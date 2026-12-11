@@ -139,6 +139,7 @@ class ProtoDUNEVDBuilder(gegede.builder.Builder):
                     **kwds)
             if name == 'steelsupport':
                 builder.configure(steel_parameters=self.steel,
+                    beam_parameters=beam_parameters,
                     print_config=print_config,
                     print_construct=print_construct,
                     **kwds)

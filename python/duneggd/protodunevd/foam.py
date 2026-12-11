@@ -95,7 +95,10 @@ class FoamBuilder(gegede.builder.Builder):
             "BeamWindowStPlatep",
             rmin=Q('0cm'),
             rmax=self.beam['BeamPipeRad'],
-            dz=self.beam['BeamWStPlateLe']/2,
+            # The beam enters at the corner of the steel skin and crosses two of its faces
+            # there, so the hole must be longer than the plate thickness along the beam:
+            # 60 cm along the beam, centred on the plate.
+            dz=Q('30cm'),
             sphi=Q('0deg'),
             dphi=Q('360deg'),
             # computed from the beam angles in beamelements.py
