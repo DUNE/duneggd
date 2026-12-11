@@ -119,8 +119,10 @@ class BeamElementsBuilder(gegede.builder.Builder):
             self.beam['BeamPlugNiLe'] = self.beam['BeamPlugLe'] - Q('0.59cm')/cos_theta3
             self.beam['BeamPlugNiPos_z'] = Q('0.59cm')/(2*cos_theta3)
 
-            # Steel plate front face coordinates
-            self.beam['BeamWStPlateFF_x'] = Q('538.8cm') - self.cryo['Cryostat_x']/2
+            # Steel plate front face coordinates. The x anchor puts the beam axis on the
+            # CAD beam line (NP02-II_Beam_line_ST1538861) where it crosses the outer steel
+            # face: world x = 180.52 cm (cathode mid-plane at x = 0), world z = -358.75 cm.
+            self.beam['BeamWStPlateFF_x'] = Q('555.52cm') - self.cryo['Cryostat_x']/2
             self.beam['BeamWStPlateFF_y'] = (self.cryo['Cryostat_y']/2 +
                                             self.steel['SteelSupport_y'] + 
                                             self.FoamPadding)
