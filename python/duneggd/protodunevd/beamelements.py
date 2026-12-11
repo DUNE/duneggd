@@ -84,8 +84,8 @@ class BeamElementsBuilder(gegede.builder.Builder):
             self.beam['BeamPlugNiPos_z'] = Q('0.59cm')/(2*cos_theta3)
 
             # Steel plate front face coordinates
-            self.beam['BeamWStPlateFF_x'] = Q('634.2cm') - self.cryo['Cryostat_x']/2
-            self.beam['BeamWStPlateFF_y'] = (self.cryo['Cryostat_y']/2 + 
+            self.beam['BeamWStPlateFF_x'] = Q('538.8cm') - self.cryo['Cryostat_x']/2
+            self.beam['BeamWStPlateFF_y'] = (self.cryo['Cryostat_y']/2 +
                                             self.steel['SteelSupport_y'] + 
                                             self.FoamPadding)
             self.beam['BeamWStPlateFF_z'] = -(self.cryo['Cryostat_z']/2 + 
@@ -248,7 +248,7 @@ class BeamElementsBuilder(gegede.builder.Builder):
             self.beam['BeamPlIIRad'] = 11 * inch / 2
             self.beam['BeamPlIINiRad'] = 10 * inch / 2
             self.beam['BeamPlIIUSAr'] = Q('1cm') / math.cos(self.beam['BeamThetaII3'])
-            self.beam['BeamPlIILe'] = (self.cryo['zLArBuffer'] - Q('5.3cm')) / math.cos(self.beam['BeamThetaII3'])
+            self.beam['BeamPlIILe'] = (self.cryo['zLArBuffer'] - Q('17.3cm')) / math.cos(self.beam['BeamThetaII3'])
             self.beam['BeamPlIINiLe'] = self.beam['BeamPlIILe']
             self.beam['BeamPlIICapDZ'] = Q('0.5cm') * math.cos(self.beam['BeamThetaII3'])
 
