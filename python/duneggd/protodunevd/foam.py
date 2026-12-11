@@ -87,8 +87,9 @@ class FoamBuilder(gegede.builder.Builder):
             dz=self.beam['BeamWFoRemLe']/2,
             sphi=Q('0deg'),
             dphi=Q('360deg'),
-            normalm=(-0.71030185483404029, 0, -0.70389720486682006),
-            normalp=(0.71030185483404018, 0, 0.70389720486682017)
+            # computed from the beam angles in beamelements.py
+            normalm=self.beam['BeamCutNormalM'],
+            normalp=self.beam['BeamCutNormalP']
         )
         bw_steel_plate = geom.shapes.CutTubs(
             "BeamWindowStPlatep",
@@ -97,8 +98,9 @@ class FoamBuilder(gegede.builder.Builder):
             dz=self.beam['BeamWStPlateLe']/2,
             sphi=Q('0deg'),
             dphi=Q('360deg'),
-            normalm=(-0.71030185483404029, 0, -0.70389720486682006),
-            normalp=(0.71030185483404018, 0, 0.70389720486682017)
+            # computed from the beam angles in beamelements.py
+            normalm=self.beam['BeamCutNormalM'],
+            normalp=self.beam['BeamCutNormalP']
         )
 
         # Final foam shape with beam window hole

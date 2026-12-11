@@ -20,28 +20,60 @@ class BeamElementsBuilder(gegede.builder.Builder):
         self.cryo = None
 
     def calculate_beam_angles(self):
-        """Calculate derived beam angle parameters"""
-        
-        # Convert angles to radians
+        """Derive every beam-direction quantity from the two configured angles.
+
+        theta3XZ and thetaYZ are PROJECTED angles: the angles of the beam's projections
+        onto the x-z plane (x vertical) and the y-z plane, measured from +z. Per unit
+        step along +z the beam moves -tan(theta3XZ) in x and -tan(thetaYZ) in y.
+        They are not the dip below horizontal: the dip is
+        atan(tan(theta3XZ) * cos(thetaYZ)), e.g. 7.7 deg and 45 deg give a 5.46 deg dip.
+
+        All beam-element rotations and cut-tube end normals are computed here from
+        the same unit direction d, so changing the angles keeps them consistent.
+        """
         theta3XZ_rad = float(self.beam['theta3XZ'].to('rad').magnitude)
         thetaYZ_rad = float(self.beam['thetaYZ'].to('rad').magnitude)
 
-        # Calculate beam angles
-        BeamTheta3 = math.atan(math.sqrt(math.tan(theta3XZ_rad)**2 + 
-                                       math.tan(thetaYZ_rad)**2))
-        BeamPhi3 = math.atan(math.tan(thetaYZ_rad)/math.tan(theta3XZ_rad))
+        # Unit beam direction d in the cryostat frame (pointing downstream)
+        d = (-math.tan(theta3XZ_rad), -math.tan(thetaYZ_rad), 1.0)
+        norm = math.sqrt(sum(c * c for c in d))
+        d = tuple(c / norm for c in d)
+        self.beam['BeamDir'] = d
 
-        # Store calculated angles
+        # Polar angle from +z and azimuth of d
+        BeamTheta3 = math.acos(d[2])
+        BeamPhi3 = math.atan2(-d[1], -d[0])
         self.beam['BeamTheta3'] = BeamTheta3
         self.beam['BeamPhi3'] = BeamPhi3
         self.beam['BeamTheta3Deg'] = math.degrees(BeamTheta3)
         self.beam['BeamPhi3Deg'] = math.degrees(BeamPhi3)
+        self.beam['BeamDipDeg'] = math.degrees(math.asin(-d[0]))
 
-        # Calculate deltas
-        self.beam['DeltaXZ3'] = math.tan(BeamTheta3)*math.cos(BeamPhi3)
-        self.beam['DeltaYZ3'] = math.tan(BeamTheta3)*math.sin(BeamPhi3)
+        # Displacement in x and y per unit step along +z (subtracted from positions)
+        self.beam['DeltaXZ3'] = -d[0] / d[2]
+        self.beam['DeltaYZ3'] = -d[1] / d[2]
 
-       
+        # Beam-element frame: local z along d, with local x chosen so that the world
+        # z axis lies in the local x-z plane. In that frame world +z is
+        # (sin(theta), 0, cos(theta)); this is the normal of the cut-tube end faces, which
+        # are parallel to the cryostat walls (perpendicular to world z).
+        self.beam['BeamCutNormalP'] = (math.sin(BeamTheta3), 0.0, math.cos(BeamTheta3))
+        self.beam['BeamCutNormalM'] = (-math.sin(BeamTheta3), 0.0, -math.cos(BeamTheta3))
+
+        # Rotation for Boolean subtractions (applied as written: local -> mother):
+        # Rz(phi) Ry(-theta) takes local z to d.
+        self.beam['BeamRotSubtractionDeg'] = (0.0, -math.degrees(BeamTheta3),
+                                              math.degrees(BeamPhi3))
+
+        # Rotation for physvol placements (GDML applies the inverse): the same frame
+        # written as R = Rz(c) Ry(b) Rx(a) with R^T taking local z to d and the local
+        # end-face normal to world +z.
+        a = math.atan2(d[1], d[2])
+        b = math.asin(-d[0])
+        c = math.atan2(math.sin(a), math.cos(a) * math.sin(b))
+        self.beam['BeamRotPlacementDeg'] = (math.degrees(a), math.degrees(b),
+                                            math.degrees(c))
+
 
     def configure(self, steel_parameters=None, cryostat_parameters=None, 
                  beam_parameters=None, FoamPadding=None, 
@@ -69,6 +101,10 @@ class BeamElementsBuilder(gegede.builder.Builder):
         if self.beam and self.steel and self.cryo and self.FoamPadding:
             # Calculate derived beam angles
             self.calculate_beam_angles()
+            if print_config:
+                print('  beam: theta3XZ = %s, thetaYZ = %s -> dip below horizontal %.4f deg'
+                      % (self.beam['theta3XZ'], self.beam['thetaYZ'],
+                         self.beam['BeamDipDeg']))
 
             # Calculate beam vacuum pipe radius
             self.beam['BeamVaPipeRad'] = self.beam['BeamPipeRad'] - Q('0.2cm')
@@ -214,29 +250,8 @@ class BeamElementsBuilder(gegede.builder.Builder):
             self.beam['BW3StPlCoordZ'] = (self.beam['BeamWStPlateFF_z'] + 
                                          self.OriginZSet)  # Use local variable
 
-            # PD2 Beam Plug calculations
-            self.beam['thetaIIYZ'] = self.beam['thetaYZ']
-            self.beam['thetaII3XZ'] = self.beam['theta3XZ']
-            
-            thetaIIYZ_rad = float(self.beam['thetaIIYZ'].to('rad').magnitude)
-            thetaII3XZ_rad = float(self.beam['thetaII3XZ'].to('rad').magnitude)
-            
-            self.beam['BeamThetaII3'] = math.atan(math.sqrt(
-                math.tan(thetaII3XZ_rad)**2 + math.tan(thetaIIYZ_rad)**2))
-            self.beam['BeamPhiII3'] = math.atan(
-                math.tan(thetaIIYZ_rad)/math.tan(thetaII3XZ_rad))
-
-            # Calculate secondary angles
-            self.beam['thetaIIYZ3prime'] = math.degrees(math.atan(
-                math.sin(self.beam['BeamThetaII3']) * 
-                math.sin(self.beam['BeamPhiII3'] + math.pi) /
-                math.sqrt(math.cos(self.beam['BeamThetaII3'])**2 + 
-                         math.sin(self.beam['BeamThetaII3'])**2 * 
-                         math.cos(self.beam['BeamPhiII3'])**2)))
-
-            # Calculate deltas
-            self.beam['DeltaIIXZ3'] = math.tan(self.beam['BeamThetaII3']) * math.cos(self.beam['BeamPhiII3'])
-            self.beam['DeltaIIYZ3'] = math.tan(self.beam['BeamThetaII3']) * math.sin(self.beam['BeamPhiII3'])
+            # PD2 beam plug: it lies on the beam axis, so it uses the same direction
+            # (BeamTheta3, DeltaXZ3, DeltaYZ3) as the beam window and pipe.
 
             # Beam plug membrane coordinates
             self.beam['BeamPlIIMem_x'] = self.beam['BeamPlugMemb_x']
@@ -247,35 +262,35 @@ class BeamElementsBuilder(gegede.builder.Builder):
             inch = Q('2.54cm')
             self.beam['BeamPlIIRad'] = 11 * inch / 2
             self.beam['BeamPlIINiRad'] = 10 * inch / 2
-            self.beam['BeamPlIIUSAr'] = Q('1cm') / math.cos(self.beam['BeamThetaII3'])
-            self.beam['BeamPlIILe'] = (self.cryo['zLArBuffer'] - Q('17.3cm')) / math.cos(self.beam['BeamThetaII3'])
+            self.beam['BeamPlIIUSAr'] = Q('1cm') / cos_theta3
+            self.beam['BeamPlIILe'] = (self.cryo['zLArBuffer'] - Q('17.3cm')) / cos_theta3
             self.beam['BeamPlIINiLe'] = self.beam['BeamPlIILe']
-            self.beam['BeamPlIICapDZ'] = Q('0.5cm') * math.cos(self.beam['BeamThetaII3'])
+            self.beam['BeamPlIICapDZ'] = Q('0.5cm') * cos_theta3
 
             # Calculate positions
             self.beam['BeamPlIIPosDZ'] = (self.beam['BeamPlIICapDZ'] + 
-                                         self.beam['BeamPlIILe'] * math.cos(self.beam['BeamThetaII3']) / 2.0)
+                                         self.beam['BeamPlIILe'] * cos_theta3 / 2.0)
             self.beam['BeamPlII_x'] = (self.beam['BeamPlIIMem_x'] - 
-                                      self.beam['BeamPlIIPosDZ'] * self.beam['DeltaIIXZ3'])
+                                      self.beam['BeamPlIIPosDZ'] * self.beam['DeltaXZ3'])
             self.beam['BeamPlII_y'] = (self.beam['BeamPlIIMem_y'] - 
-                                      self.beam['BeamPlIIPosDZ'] * self.beam['DeltaIIYZ3'])
+                                      self.beam['BeamPlIIPosDZ'] * self.beam['DeltaYZ3'])
             self.beam['BeamPlII_z'] = self.beam['BeamPlIIMem_z'] + self.beam['BeamPlIIPosDZ']
 
             # Cap positions
             self.beam['BeamPlIIUSCap_x'] = (self.beam['BeamPlIIMem_x'] - 
-                                           self.beam['BeamPlIICapDZ'] / 2.0 * self.beam['DeltaIIXZ3'])
+                                           self.beam['BeamPlIICapDZ'] / 2.0 * self.beam['DeltaXZ3'])
             self.beam['BeamPlIIUSCap_y'] = (self.beam['BeamPlIIMem_y'] - 
-                                           self.beam['BeamPlIICapDZ'] / 2.0 * self.beam['DeltaIIYZ3'])
+                                           self.beam['BeamPlIICapDZ'] / 2.0 * self.beam['DeltaYZ3'])
             self.beam['BeamPlIIUSCap_z'] = (self.beam['BeamPlIIMem_z'] + 
                                            self.beam['BeamPlIICapDZ'] / 2.0)
 
             self.beam['BeamPlIIDSPosDZ'] = (self.beam['BeamPlIICapDZ'] + 
-                                           self.beam['BeamPlIILe'] * math.cos(self.beam['BeamThetaII3']) + 
+                                           self.beam['BeamPlIILe'] * cos_theta3 + 
                                            self.beam['BeamPlIICapDZ'] / 2)
             self.beam['BeamPlIIDSCap_x'] = (self.beam['BeamPlIIMem_x'] - 
-                                           self.beam['BeamPlIIDSPosDZ'] * self.beam['DeltaIIXZ3'])
+                                           self.beam['BeamPlIIDSPosDZ'] * self.beam['DeltaXZ3'])
             self.beam['BeamPlIIDSCap_y'] = (self.beam['BeamPlIIMem_y'] - 
-                                           self.beam['BeamPlIIDSPosDZ'] * self.beam['DeltaIIYZ3'])
+                                           self.beam['BeamPlIIDSPosDZ'] * self.beam['DeltaYZ3'])
             self.beam['BeamPlIIDSCap_z'] = (self.beam['BeamPlIIMem_z'] + 
                                            self.beam['BeamPlIIDSPosDZ'])
             
@@ -286,17 +301,15 @@ class BeamElementsBuilder(gegede.builder.Builder):
         """Define standard rotations used throughout the geometry"""
         rotations = {
         }
+        # Both describe the same beam-element frame (see calculate_beam_angles):
+        # rBeamW3 for Boolean subtractions (foam.py), rBeamWRev3 for placements.
+        sx, sy, sz = self.beam['BeamRotSubtractionDeg']
         rotations['rBeamW3'] = geom.structure.Rotation(
-            'rBeamW3',
-            x='0deg', y=f'-{self.beam["BeamTheta3Deg"]}deg', z=f'{self.beam["BeamPhi3Deg"]}deg'
+            'rBeamW3', x=f'{sx}deg', y=f'{sy}deg', z=f'{sz}deg'
         )
+        px, py, pz = self.beam['BeamRotPlacementDeg']
         rotations['rBeamWRev3'] = geom.structure.Rotation(
-            'rBeamWRev3',
-            x='-45deg', y='5.4611410351968113deg', z='-84.563498378865177deg'
-        )
-        rotations['rBeamPlII3'] = geom.structure.Rotation(
-            'rBeamPlII3',
-            x='-45deg', y='5.4611410351968113deg', z='-84.563498378865177deg'
+            'rBeamWRev3', x=f'{px}deg', y=f'{py}deg', z=f'{pz}deg'
         )
         return rotations
 
@@ -308,8 +321,9 @@ class BeamElementsBuilder(gegede.builder.Builder):
             'rmin': Q('0cm'),
             'sphi': Q('0deg'),
             'dphi': Q('360deg'),
-            'normalm': (-0.71030185483404029, 0, -0.70389720486682006),  # Lower normal vector
-            'normalp': (0.71030185483404018, 0, 0.70389720486682017)     # Upper normal vector
+            # End faces parallel to the cryostat walls (perpendicular to world z)
+            'normalm': self.beam['BeamCutNormalM'],
+            'normalp': self.beam['BeamCutNormalP']
         }
 
         shapes = {}
