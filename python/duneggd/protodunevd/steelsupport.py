@@ -5,12 +5,14 @@ Steel Builder for ProtoDUNE-VD geometry
 
 import gegede.builder
 from gegede import Quantity as Q
+import math
 
 class SteelSupportBuilder(gegede.builder.Builder):
     '''Build the steel support structure for ProtoDUNE-VD'''
 
     def configure(self,
                  steel_parameters=None,
+                 beam_parameters=None,
                  print_config=False,  
                  print_construct=False,  # Add this line
                  **kwargs):
@@ -23,6 +25,13 @@ class SteelSupportBuilder(gegede.builder.Builder):
         if steel_parameters:
             self.params = steel_parameters.copy()
         
+        # Not copied: the beam elements builder adds the derived beam quantities
+        # (BeamDir, BeamWVa_*) to this dict during its own configure.
+        self.beam = beam_parameters
+
+        # Half sizes (cm) of each unit's outer box, for the beam-path tests
+        self.unit_half = {}
+
     def construct_TB(self, geom):
         """Construct the top/bottom steel support structure"""
         
@@ -342,6 +351,8 @@ class SteelSupportBuilder(gegede.builder.Builder):
                 shape=final_shape)
 
             self.add_volume(vol)
+            self.unit_half[vol.name] = tuple(params['main_box'][k].to('cm').magnitude / 2
+                                             for k in ('dx', 'dy', 'dz'))
 
     def construct_US(self, geom):
         """Construct the upstream steel support structure"""
@@ -664,6 +675,12 @@ class SteelSupportBuilder(gegede.builder.Builder):
         
         # Create placements for both top and bottom
         for cfg in placements:
+            # Use a copy with the beam path cut out where the beam pipe crosses this wall
+            rot = cfg['rotation']
+            frame = (rot_xyz(*[Q(rot[a]).to('deg').magnitude for a in 'xyz']),
+                     [Q(self.params[cfg['pos_param']] + cfg[f'{a}_offset']).to('cm').magnitude
+                      if f'{a}_offset' in cfg else 0.0 for a in 'xyz'])
+            cfg['volume'] = self.beam_cut_volume(geom, cfg['volume'], cfg['name'], frame)
             # Calculate position
             pos_args = {'x': Q('0cm'), 'y': Q('0cm'), 'z': Q('0cm')}
             
@@ -706,6 +723,89 @@ class SteelSupportBuilder(gegede.builder.Builder):
                 
             main_lv.placements.append(place.name)
 
-         
+    # Rotations referenced by name here but defined by the world builder, which only
+    # constructs them after this builder has run: angles (x, y, z) in degrees.
+    WORLD_ROTATIONS = {'rPlus180AboutX': (180, 0, 0), 'rPlus180AboutY': (0, 180, 0)}
+
+    def beam_cut_volume(self, geom, vol, tag, frame):
+        '''Return vol, or if the beam pipe (radius BeamPipeRad, along its full length)
+        crosses it, a copy with the pipe's path cut out of it and of the unit volumes
+        inside it that the pipe crosses. frame = (m, p) places vol in volDetEnclosure:
+        x_vol = m (x_enc - p).'''
+        if not self.beam or 'BeamDir' not in self.beam:
+            return vol
+        cm = lambda q: Q(q).to('cm').magnitude
+        center = [cm(self.beam[f'BeamWVa_{a}']) for a in 'xyz']
+        half_len = cm(self.beam['BeamPipeLe']) / 2
+        radius = cm(self.beam['BeamPipeRad'])
+
+        def to_local(m, p, c, d):
+            c = [c[i] - p[i] for i in range(3)]
+            return ([sum(m[i][j] * c[j] for j in range(3)) for i in range(3)],
+                    [sum(m[i][j] * d[j] for j in range(3)) for i in range(3)])
+
+        def hits_box(c, d, half):
+            # Sample the pipe axis every cm; grow the box by the pipe radius (conservative)
+            n = int(2 * half_len) + 1
+            for k in range(n + 1):
+                t = -half_len + 2 * half_len * k / n
+                if all(abs(c[i] + t * d[i]) <= half[i] + radius for i in range(3)):
+                    return True
+            return False
+
+        def cut(name, solid, c, d):
+            # Same rotation convention as rBeamW3 (beamelements.py): Rz(phi) Ry(-theta)
+            # takes the tube axis to the local beam direction d.
+            theta = math.degrees(math.acos(max(-1.0, min(1.0, d[2]))))
+            phi = math.degrees(math.atan2(-d[1], -d[0]))
+            tube = geom.shapes.Tubs(name + '_tube', rmax=self.beam['BeamPipeRad'],
+                                    dz=self.beam['BeamPipeLe'] / 2)
+            return geom.shapes.Boolean(
+                name, type='subtraction', first=solid, second=tube,
+                pos=geom.structure.Position(name + '_pos', x=Q(f'{c[0]}cm'),
+                                            y=Q(f'{c[1]}cm'), z=Q(f'{c[2]}cm')),
+                rot=geom.structure.Rotation(name + '_rot', x='0deg', y=f'{-theta}deg',
+                                            z=f'{phi}deg'))
+
+        shape = geom.store.shapes[vol.shape]
+        c_vol, d_vol = to_local(*frame, center, self.beam['BeamDir'])
+        if not hits_box(c_vol, d_vol, [cm(shape.dx), cm(shape.dy), cm(shape.dz)]):
+            return vol
+
+        suffix = f'_BeamCut{tag}'
+        new_vol = geom.structure.Volume(vol.name + suffix, material=vol.material,
+                                        shape=cut(vol.shape + suffix, vol.shape, c_vol, d_vol))
+        for pname in vol.placements:
+            pl = geom.store.structure[pname]
+            pos = geom.store.structure[pl.pos]
+            if not pl.rot:
+                angles = (0, 0, 0)
+            elif pl.rot in geom.store.structure:
+                r = geom.store.structure[pl.rot]
+                angles = [Q(a).to('deg').magnitude for a in (r.x, r.y, r.z)]
+            else:
+                angles = self.WORLD_ROTATIONS[pl.rot]
+            c_u, d_u = to_local(rot_xyz(*angles), [cm(pos.x), cm(pos.y), cm(pos.z)],
+                                c_vol, d_vol)
+            unit = geom.store.structure[pl.volume]
+            if hits_box(c_u, d_u, self.unit_half[unit.name]):
+                name = f'{unit.name}{suffix}_{pname}'
+                unit = geom.structure.Volume(name, material=unit.material,
+                                             shape=cut(f'{unit.shape}{suffix}_{pname}',
+                                                       unit.shape, c_u, d_u))
+                if self.print_construct:
+                    print(f'  beam path cut from {pname} in {vol.name} ({tag})')
+            new_vol.placements.append(geom.structure.Placement(
+                pname + suffix, volume=unit, pos=pl.pos, rot=pl.rot or None).name)
+        return new_vol
 
 
+def rot_xyz(ax, ay, az):
+    '''GDML rotation matrix M = Rz(az) Ry(ay) Rx(ax), angles in degrees. A daughter
+    placed with it at p has local coordinates M (x_mother - p).'''
+    a, b, c = (math.radians(v) for v in (ax, ay, az))
+    ca, sa, cb, sb, cc, sc = (math.cos(a), math.sin(a), math.cos(b), math.sin(b),
+                              math.cos(c), math.sin(c))
+    return [[cc * cb, cc * sb * sa - sc * ca, cc * sb * ca + sc * sa],
+            [sc * cb, sc * sb * sa + cc * ca, sc * sb * ca - cc * sa],
+            [-sb, cb * sa, cb * ca]]
