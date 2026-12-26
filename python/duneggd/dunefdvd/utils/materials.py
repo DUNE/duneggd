@@ -83,7 +83,7 @@ def construct_materials(geom):
 									("oxygen", 1)))
 
     m_co2 = geom.matter.Molecule("CO2", density = "1.562g/cc",
-						elements = (("iron", 1),
+						elements = (("carbon", 1),
 									("oxygen", 2)))
 
     m_p2o5 = geom.matter.Molecule("P2O5", density = "1.562g/cc",
